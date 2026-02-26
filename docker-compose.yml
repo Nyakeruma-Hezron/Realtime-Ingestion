@@ -1,0 +1,62 @@
+services:
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.4.0
+    container_name: zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks:
+      - pipeline_net
+
+  kafka:
+    image: confluentinc/cp-kafka:7.4.0
+    container_name: kafka
+    depends_on:
+      - zookeeper
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    networks:
+      - pipeline_net
+
+  minio:
+    image: minio/minio:latest
+    container_name: minio_storage
+    ports:
+      - "9000:9000" # API Port
+      - "9001:9001" # Web UI Port
+    environment:
+      - MINIO_ROOT_USER=admin
+      - MINIO_ROOT_PASSWORD=password123
+    command: server /data --console-address ":9001"
+    networks:
+      - pipeline_net
+
+  ris_producer:
+    build: .
+    container_name: ris_live_producer
+    command: ["python", "app/producer.py"]
+    depends_on:
+      - kafka
+    restart: unless-stopped
+    networks:
+      - pipeline_net
+
+  ris_consumer:
+    build: .
+    container_name: ris_live_consumer
+    command: ["python", "app/consumer.py"]
+    depends_on:
+      - kafka
+      - minio
+    restart: unless-stopped
+    networks:
+      - pipeline_net
+
+networks:
+  pipeline_net:
+    driver: bridge
