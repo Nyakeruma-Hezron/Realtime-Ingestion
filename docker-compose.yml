@@ -23,19 +23,6 @@ services:
     networks:
       - pipeline_net
 
-  minio:
-    image: minio/minio:latest
-    container_name: minio_storage
-    ports:
-      - "9000:9000" # API Port
-      - "9001:9001" # Web UI Port
-    environment:
-      - MINIO_ROOT_USER=admin
-      - MINIO_ROOT_PASSWORD=password123
-    command: server /data --console-address ":9001"
-    networks:
-      - pipeline_net
-
   ris_producer:
     build: .
     container_name: ris_live_producer
@@ -50,9 +37,20 @@ services:
     build: .
     container_name: ris_live_consumer
     command: ["python", "app/consumer.py"]
+    env_file:
+      - .env
     depends_on:
       - kafka
-      - minio
+    restart: unless-stopped
+    networks:
+      - pipeline_net
+
+  ris_scheduler:
+    build: .
+    container_name: ris_etl_scheduler
+    command: ["python", "app/scheduler.py"]
+    env_file:
+      - .env
     restart: unless-stopped
     networks:
       - pipeline_net

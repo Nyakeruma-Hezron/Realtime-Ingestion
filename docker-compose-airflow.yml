@@ -1,0 +1,59 @@
+# A reusable configuration block to apply to all Airflow containers
+x-airflow-common: &airflow-common
+  image: apache/airflow:2.8.1
+  env_file:
+    - .env
+  environment:
+    - AIRFLOW__CORE__EXECUTOR=LocalExecutor
+    - AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=postgresql+psycopg2://airflow:airflow@postgres/airflow
+    - AIRFLOW__CORE__LOAD_EXAMPLES=False
+    # Forces Airflow to install your required Azure and Data processing libraries
+    - _PIP_ADDITIONAL_REQUIREMENTS=azure-storage-blob==12.19.0 pandas pyarrow python-dotenv
+    # Tells Airflow where to find your transform.py script
+    - PYTHONPATH=/opt/airflow/app
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./app:/opt/airflow/app
+  depends_on:
+    - postgres
+
+services:
+  # Airflow needs a database to store run history and schedules
+  postgres:
+    image: postgres:13
+    container_name: airflow_postgres
+    environment:
+      - POSTGRES_USER=airflow
+      - POSTGRES_PASSWORD=airflow
+      - POSTGRES_DB=airflow
+    ports:
+      - "5432:5432"
+
+  # A temporary container that sets up the database and creates your Admin login
+  airflow-init:
+    <<: *airflow-common
+    container_name: airflow_init
+    command: version && airflow db migrate && airflow users create -r Admin -u admin -p admin -e admin@example.com -f Admin -l User
+    restart: on-failure
+
+  # The web dashboard you will log into
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: airflow_webserver
+    command: webserver
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+      - airflow-init
+    restart: always
+
+  # The engine that actually watches the clock and triggers your script
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: airflow_scheduler
+    command: scheduler
+    depends_on:
+      - postgres
+      - airflow-init
+    restart: always
